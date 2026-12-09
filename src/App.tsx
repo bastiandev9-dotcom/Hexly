@@ -1,11 +1,9 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Sparkles } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { Controls } from '@/components/Controls'
-import { ExportBar, type ExportFormat } from '@/components/ExportBar'
+import { useCallback, useEffect } from 'react'
+import { ColorList } from '@/components/ColorList'
 import { Header } from '@/components/Header'
 import { ImagePreview } from '@/components/ImagePreview'
-import { PaletteGrid } from '@/components/PaletteGrid'
 import { UploadZone } from '@/components/UploadZone'
 import { useImagePalette } from '@/hooks/useImagePalette'
 import { useImageUpload } from '@/hooks/useImageUpload'
@@ -17,8 +15,7 @@ function App() {
   const { theme, toggleTheme } = useTheme()
   const { toast } = useToast()
   const { image, error, isLoading, loadImage, clear } = useImageUpload()
-  const [colorCount, setColorCount] = useState(6)
-  const { palette, isAnalyzing } = useImagePalette(image, colorCount)
+  const { palette, isAnalyzing } = useImagePalette(image)
 
   const handleCopy = useCallback(
     async (hex: string) => {
@@ -27,17 +24,6 @@ function App() {
         title: ok ? 'Copied to clipboard' : 'Copy failed',
         description: hex,
         variant: ok ? 'success' : 'error',
-      })
-    },
-    [toast],
-  )
-
-  const handleExport = useCallback(
-    (format: ExportFormat) => {
-      toast({
-        title: `${format.toUpperCase()} exported`,
-        description: 'Saved to your downloads folder',
-        variant: 'success',
       })
     },
     [toast],
@@ -96,14 +82,14 @@ function App() {
               <span className="text-brand">any image</span>.
             </h1>
             <p className="mt-4 max-w-xl text-balance text-base leading-relaxed text-muted-foreground">
-              Drop in a photo or screenshot. Hexly extracts the dominant colors
-              and hands you clean, copy-ready hex codes.
+              Drop in a photo or screenshot. Hexly pulls out every color it can
+              see, sorts them by hue, and hands you clean, copy-ready hex codes.
             </p>
           </motion.div>
         </section>
 
         <section className="mx-auto w-full max-w-6xl px-6 pb-20">
-          <div className="grid items-start gap-5 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="flex flex-col gap-5">
             <div className="rounded-2xl border border-border bg-card p-3 shadow-soft sm:p-4">
               <AnimatePresence mode="wait" initial={false}>
                 {image ? (
@@ -135,19 +121,11 @@ function App() {
               </AnimatePresence>
             </div>
 
-            <div className="flex flex-col gap-5">
-              <Controls
-                value={colorCount}
-                onChange={setColorCount}
-                disabled={!image}
-              />
-              <PaletteGrid
-                palette={palette}
-                isAnalyzing={isAnalyzing}
-                onCopy={handleCopy}
-              />
-              <ExportBar palette={palette} onExport={handleExport} />
-            </div>
+            <ColorList
+              colors={palette}
+              isAnalyzing={isAnalyzing}
+              onCopy={handleCopy}
+            />
           </div>
         </section>
       </main>

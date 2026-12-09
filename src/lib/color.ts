@@ -44,3 +44,38 @@ export function relativeLuminance({ r, g, b }: Rgb): number {
 export function readableTextColor(rgb: Rgb): '#0A0A0C' | '#FFFFFF' {
   return relativeLuminance(rgb) > 0.4 ? '#0A0A0C' : '#FFFFFF'
 }
+
+export interface Hsl {
+  h: number
+  s: number
+  l: number
+}
+
+export function rgbToHsl({ r, g, b }: Rgb): Hsl {
+  const rn = r / 255
+  const gn = g / 255
+  const bn = b / 255
+
+  const max = Math.max(rn, gn, bn)
+  const min = Math.min(rn, gn, bn)
+  const delta = max - min
+  const l = (max + min) / 2
+
+  if (delta === 0) {
+    return { h: 0, s: 0, l }
+  }
+
+  const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min)
+
+  let h: number
+  if (max === rn) {
+    h = (gn - bn) / delta + (gn < bn ? 6 : 0)
+  } else if (max === gn) {
+    h = (bn - rn) / delta + 2
+  } else {
+    h = (rn - gn) / delta + 4
+  }
+
+  return { h: h * 60, s, l }
+}
+

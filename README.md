@@ -4,7 +4,7 @@
 
 **Colors from any image.**
 
-Drop in a photo or screenshot and get its dominant colors as clean, copy-ready hex codes — analyzed entirely in your browser.
+Drop in a photo or screenshot and get every color it contains as clean, copy-ready hex codes — analyzed entirely in your browser.
 
 [![Hexly — dark theme](docs/screenshot-dark.png)](docs/screenshot-dark.png)
 
@@ -13,10 +13,11 @@ Drop in a photo or screenshot and get its dominant colors as clean, copy-ready h
 ## Features
 
 - **Upload any way you like** — click, drag & drop, or paste with `Ctrl`/`Cmd` + `V`.
-- **Dominant palette** — extracts 5–10 dominant colors using median-cut quantization, each with its coverage percentage.
-- **Click to copy** — tap any swatch to copy its hex code to the clipboard.
+- **Every visible color** — builds a full histogram of the image and merges near-identical colors, so you see the complete palette instead of just a handful of dominants.
+- **Sorted by hue** — colors flow across the spectrum for an at-a-glance palette.
+- **Smooth with thousands of colors** — the list is virtualized, rendering only the rows in view.
+- **Click to copy** — tap any row to copy its hex code to the clipboard.
 - **Eyedropper** — click any point on the image to sample that exact color.
-- **Export** — download the palette as **JSON**, **CSS custom properties**, or a styled **PNG**.
 - **Dark & light themes** — remembers your preference; respects the system theme by default.
 - **Fully responsive** — works on desktop and mobile.
 - **Private by design** — images are processed locally with the Canvas API and never leave your device.
@@ -31,22 +32,20 @@ Drop in a photo or screenshot and get its dominant colors as clean, copy-ready h
 | UI primitives | Radix UI (shadcn-style components) |
 | Motion | Framer Motion |
 | Icons | Lucide |
-| Color analysis | Canvas `ImageData` + median-cut |
+| Color analysis | Canvas `ImageData` + hue-sorted histogram |
 
 ## How it works
 
 1. The uploaded image is drawn to an offscreen `<canvas>` and downscaled to keep analysis fast.
-2. Transparent pixels are discarded, then the remaining pixels are reduced to a small set with **median-cut quantization**.
-3. Each resulting bucket is averaged into a color and its share of the sampled pixels becomes the percentage.
-4. The palette is rendered as swatches you can copy, pick from, or export.
+2. Transparent pixels are discarded, then remaining pixels are grouped into near-identical buckets (within ~8/255 per channel) and averaged into a representative color.
+3. Chromatic colors are sorted by hue and neutrals by lightness; each color's share of the sampled pixels becomes its percentage.
+4. A custom virtualized list renders only the visible rows, so even thousands of colors scroll smoothly.
 
 Everything runs client-side — there is no backend and no upload step.
 
 ## Screenshots
 
-| Light theme | Exported PNG |
-| --- | --- |
-| ![Hexly light theme](docs/screenshot-light.png) | ![Exported palette](docs/export-sample.png) |
+![Hexly light theme](docs/screenshot-light.png)
 
 ## Getting started
 
@@ -78,34 +77,31 @@ npm run lint
 ## Usage
 
 1. Upload an image (drag & drop, browse, or paste).
-2. Adjust the **Colors** slider to choose how many dominant colors to extract (5–10).
-3. Click a swatch to copy its hex, or hit **Pick color** and click anywhere on the image.
-4. Export the palette as JSON, CSS, or PNG.
+2. Browse the full list of colors, sorted by hue.
+3. Click a row to copy its hex code.
+4. Hit **Pick color** and click anywhere on the image to sample a specific pixel.
 
 ## Project structure
 
 ```text
 Hex/
-├── docs/                     # README screenshots & sample output
+├── docs/                     # README screenshots & sample image
 ├── public/                   # static assets (favicon)
 ├── src/
 │   ├── components/
-│   │   ├── ui/               # Radix-based primitives (button, slider, switch, toast, tooltip)
-│   │   ├── Controls.tsx      # color-count slider
-│   │   ├── ExportBar.tsx     # JSON / CSS / PNG export
+│   │   ├── ui/               # Radix-based primitives (button, toast, tooltip)
+│   │   ├── ColorList.tsx     # virtualized, hue-sorted color list
+│   │   ├── ColorRow.tsx      # individual copyable color row
 │   │   ├── Header.tsx        # logo + theme toggle
 │   │   ├── ImagePreview.tsx  # canvas preview + eyedropper
-│   │   ├── PaletteGrid.tsx   # stacked bar + swatch grid
-│   │   ├── SwatchCard.tsx    # individual copyable swatch
 │   │   └── UploadZone.tsx    # drop / browse / paste upload
 │   ├── hooks/
 │   │   ├── useImagePalette.ts
 │   │   ├── useImageUpload.ts
 │   │   └── useTheme.ts
 │   ├── lib/
-│   │   ├── color.ts          # rgb ↔ hex, luminance, contrast
-│   │   ├── export.ts         # JSON / CSS / PNG generation
-│   │   ├── palette.ts        # median-cut color extraction
+│   │   ├── color.ts          # rgb ↔ hex/hsl, luminance, contrast
+│   │   ├── palette.ts        # full color histogram + hue sort
 │   │   ├── toast-context.ts
 │   │   └── utils.ts
 │   ├── App.tsx

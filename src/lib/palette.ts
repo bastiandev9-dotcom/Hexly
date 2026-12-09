@@ -1,4 +1,4 @@
-import { rgbToHex, type Rgb } from './color'
+import { rgbToHex, rgbToHsl, type Rgb } from './color'
 
 export interface PaletteColor {
   hex: string
@@ -7,97 +7,26 @@ export interface PaletteColor {
   count: number
 }
 
-type Pixel = Rgb
+interface Bucket {
+  r: number
+  g: number
+  b: number
+  count: number
+}
 
-type Channel = 'r' | 'g' | 'b'
+interface Bucketized {
+  colors: PaletteColor[]
+  sampled: number
+}
 
-const SAMPLE_LIMIT = 48000
 const MAX_ANALYSIS_DIMENSION = 480
 const ALPHA_THRESHOLD = 125
+const NEUTRAL_SATURATION = 0.08
 
-function widestChannel(pixels: Pixel[]): { channel: Channel; range: number } {
-  let minR = 255
-  let maxR = 0
-  let minG = 255
-  let maxG = 0
-  let minB = 255
-  let maxB = 0
+const QUANTIZE_SHIFTS = [3, 4, 5]
+const MAX_COLORS = 4000
 
-  for (const pixel of pixels) {
-    if (pixel.r < minR) minR = pixel.r
-    if (pixel.r > maxR) maxR = pixel.r
-    if (pixel.g < minG) minG = pixel.g
-    if (pixel.g > maxG) maxG = pixel.g
-    if (pixel.b < minB) minB = pixel.b
-    if (pixel.b > maxB) maxB = pixel.b
-  }
-
-  const rangeR = maxR - minR
-  const rangeG = maxG - minG
-  const rangeB = maxB - minB
-
-  if (rangeR >= rangeG && rangeR >= rangeB) {
-    return { channel: 'r', range: rangeR }
-  }
-  if (rangeG >= rangeB) {
-    return { channel: 'g', range: rangeG }
-  }
-  return { channel: 'b', range: rangeB }
-}
-
-function medianCut(pixels: Pixel[], target: number): Pixel[][] {
-  if (pixels.length === 0) return []
-
-  const boxes: Pixel[][] = [pixels]
-
-  while (boxes.length < target) {
-    let bestIndex = -1
-    let bestScore = -1
-    let bestChannel: Channel = 'r'
-
-    for (let i = 0; i < boxes.length; i += 1) {
-      const box = boxes[i]
-      if (box.length < 2) continue
-      const { channel, range } = widestChannel(box)
-      if (range > bestScore) {
-        bestScore = range
-        bestIndex = i
-        bestChannel = channel
-      }
-    }
-
-    if (bestIndex === -1) break
-
-    const box = boxes[bestIndex]
-    box.sort((a, b) => a[bestChannel] - b[bestChannel])
-    const mid = Math.floor(box.length / 2)
-    boxes.splice(bestIndex, 1, box.slice(0, mid), box.slice(mid))
-  }
-
-  return boxes.filter((box) => box.length > 0)
-}
-
-function averageColor(pixels: Pixel[]): Rgb {
-  let r = 0
-  let g = 0
-  let b = 0
-  for (const pixel of pixels) {
-    r += pixel.r
-    g += pixel.g
-    b += pixel.b
-  }
-  const length = pixels.length
-  return {
-    r: Math.round(r / length),
-    g: Math.round(g / length),
-    b: Math.round(b / length),
-  }
-}
-
-export function extractPalette(
-  bitmap: ImageBitmap,
-  colorCount: number,
-): PaletteColor[] {
+function readPixels(bitmap: ImageBitmap): Uint8ClampedArray | null {
   const longestSide = Math.max(bitmap.width, bitmap.height)
   const scale = Math.min(1, MAX_ANALYSIS_DIMENSION / longestSide)
   const width = Math.max(1, Math.round(bitmap.width * scale))
@@ -108,51 +37,114 @@ export function extractPalette(
   canvas.height = height
 
   const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) return []
+  if (!context) return null
 
   context.imageSmoothingEnabled = true
   context.imageSmoothingQuality = 'high'
   context.drawImage(bitmap, 0, 0, width, height)
 
-  const { data } = context.getImageData(0, 0, width, height)
-  const totalPixels = width * height
-  const step = Math.max(1, Math.floor(totalPixels / SAMPLE_LIMIT))
+  return context.getImageData(0, 0, width, height).data
+}
 
-  const pixels: Pixel[] = []
-  for (let index = 0; index < totalPixels; index += step) {
-    const offset = index * 4
+function bucketize(data: Uint8ClampedArray, shift: number): Bucketized {
+  const bits = 8 - shift
+  const buckets = new Map<number, Bucket>()
+  let sampled = 0
+
+  for (let offset = 0; offset < data.length; offset += 4) {
     if (data[offset + 3] < ALPHA_THRESHOLD) continue
-    pixels.push({
-      r: data[offset],
-      g: data[offset + 1],
-      b: data[offset + 2],
+
+    const r = data[offset]
+    const g = data[offset + 1]
+    const b = data[offset + 2]
+
+    const key = ((r >> shift) << (bits * 2)) | ((g >> shift) << bits) | (b >> shift)
+
+    const bucket = buckets.get(key)
+    if (bucket) {
+      bucket.r += r
+      bucket.g += g
+      bucket.b += b
+      bucket.count += 1
+    } else {
+      buckets.set(key, { r, g, b, count: 1 })
+    }
+    sampled += 1
+  }
+
+  if (sampled === 0) return { colors: [], sampled: 0 }
+
+  const colors: PaletteColor[] = []
+  for (const bucket of buckets.values()) {
+    const rgb: Rgb = {
+      r: Math.round(bucket.r / bucket.count),
+      g: Math.round(bucket.g / bucket.count),
+      b: Math.round(bucket.b / bucket.count),
+    }
+    colors.push({
+      hex: rgbToHex(rgb),
+      rgb,
+      count: bucket.count,
+      percentage: (bucket.count / sampled) * 100,
     })
   }
 
-  const sampled = pixels.length
-  if (sampled === 0) return []
+  return { colors, sampled }
+}
 
-  const boxes = medianCut(pixels, colorCount)
-
+function mergeDuplicates(colors: PaletteColor[], sampled: number): PaletteColor[] {
   const merged = new Map<string, { rgb: Rgb; count: number }>()
-  for (const box of boxes) {
-    const rgb = averageColor(box)
-    const hex = rgbToHex(rgb)
-    const existing = merged.get(hex)
+
+  for (const color of colors) {
+    const existing = merged.get(color.hex)
     if (existing) {
-      existing.count += box.length
+      existing.count += color.count
     } else {
-      merged.set(hex, { rgb, count: box.length })
+      merged.set(color.hex, { rgb: color.rgb, count: color.count })
     }
   }
 
-  return [...merged.entries()]
-    .map(([hex, value]) => ({
-      hex,
-      rgb: value.rgb,
-      count: value.count,
-      percentage: (value.count / sampled) * 100,
-    }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, colorCount)
+  return [...merged.entries()].map(([hex, value]) => ({
+    hex,
+    rgb: value.rgb,
+    count: value.count,
+    percentage: (value.count / sampled) * 100,
+  }))
+}
+
+function sortByHue(colors: PaletteColor[]): PaletteColor[] {
+  const chromatic: { color: PaletteColor; hue: number; lightness: number }[] = []
+  const neutral: { color: PaletteColor; lightness: number }[] = []
+
+  for (const color of colors) {
+    const { h, s, l } = rgbToHsl(color.rgb)
+    if (s < NEUTRAL_SATURATION || l < 0.03 || l > 0.97) {
+      neutral.push({ color, lightness: l })
+    } else {
+      chromatic.push({ color, hue: h, lightness: l })
+    }
+  }
+
+  chromatic.sort(
+    (a, b) => a.hue - b.hue || a.lightness - b.lightness,
+  )
+  neutral.sort((a, b) => a.lightness - b.lightness)
+
+  return [
+    ...chromatic.map((entry) => entry.color),
+    ...neutral.map((entry) => entry.color),
+  ]
+}
+
+export function extractColors(bitmap: ImageBitmap): PaletteColor[] {
+  const data = readPixels(bitmap)
+  if (!data) return []
+
+  let result = bucketize(data, QUANTIZE_SHIFTS[0])
+  for (let index = 1; index < QUANTIZE_SHIFTS.length; index += 1) {
+    if (result.colors.length <= MAX_COLORS) break
+    result = bucketize(data, QUANTIZE_SHIFTS[index])
+  }
+
+  return sortByHue(mergeDuplicates(result.colors, result.sampled))
 }

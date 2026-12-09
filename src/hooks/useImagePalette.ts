@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { extractPalette, type PaletteColor } from '@/lib/palette'
+import { extractColors, type PaletteColor } from '@/lib/palette'
 import type { LoadedImage } from './useImageUpload'
 
-export function useImagePalette(image: LoadedImage | null, colorCount: number) {
+export function useImagePalette(image: LoadedImage | null) {
   const [palette, setPalette] = useState<PaletteColor[]>([])
   const [isAnalyzing, setIsAnalyzing] = useState(false)
 
@@ -20,7 +20,7 @@ export function useImagePalette(image: LoadedImage | null, colorCount: number) {
       computeTimer = window.setTimeout(() => {
         if (cancelled) return
         try {
-          const result = extractPalette(image.bitmap, colorCount)
+          const result = extractColors(image.bitmap)
           setPalette(result)
         } catch {
           setPalette([])
@@ -35,7 +35,7 @@ export function useImagePalette(image: LoadedImage | null, colorCount: number) {
       window.cancelAnimationFrame(frame)
       window.clearTimeout(computeTimer)
     }
-  }, [image, colorCount])
+  }, [image])
 
   return {
     palette: image ? palette : [],
